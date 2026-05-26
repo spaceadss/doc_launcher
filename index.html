@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#1e2a3a">
+<title>网站记录工具</title>
+<link rel="manifest" href="manifest.json">
+<style>
+:root {
+  --bg: #f0f2f5; --card: #fff; --text: #2c3e50; --sub: #95a5a6;
+  --accent: #4a90d9; --header: #1e2a3a; --border: #e8ebef; --danger: #e74c3c;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1a1d23; --card: #252830; --text: #ddd; --sub: #888; --border: #333; }
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.header { background:var(--header); color:#fff; padding:16px 20px; display:flex; align-items:center; gap:10px; }
+.header h1 { font-size:18px; font-weight:600; flex:1; }
+.header .count { font-size:12px; color:#7f8c8d; }
+.container { max-width:520px; margin:0 auto; padding:14px; }
+
+.search-bar { display:flex; gap:8px; margin-bottom:12px; }
+.search-bar input { flex:1; padding:10px 14px; border:1px solid var(--border); border-radius:10px; font-size:15px; background:var(--card); color:var(--text); outline:none; }
+.search-bar input:focus { border-color:var(--accent); }
+.search-bar button { padding:10px 18px; border:none; border-radius:10px; font-size:15px; font-weight:600; color:#fff; background:var(--accent); cursor:pointer; }
+
+.link-card { background:var(--card); border-radius:12px; padding:14px 16px; margin-bottom:8px; display:flex; align-items:center; gap:12px; cursor:pointer; transition:transform .1s; box-shadow:0 1px 3px rgba(0,0,0,0.04); }
+.link-card:active { transform:scale(.98); }
+.link-icon { width:40px; height:40px; border-radius:10px; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; }
+.link-info { flex:1; min-width:0; }
+.link-name { font-size:16px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.link-url { font-size:12px; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+.link-actions { display:flex; gap:4px; flex-shrink:0; }
+.link-actions button { width:32px; height:32px; border-radius:8px; border:1px solid var(--border); background:var(--card); font-size:14px; cursor:pointer; color:var(--text); display:flex; align-items:center; justify-content:center; }
+.link-actions button:active { background:var(--bg); }
+
+.empty { text-align:center; padding:60px 20px; color:var(--sub); }
+.empty-icon { font-size:48px; margin-bottom:10px; }
+.empty p { font-size:14px; }
+
+.modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:100; align-items:flex-end; }
+.modal.show { display:flex; }
+.modal-content { background:var(--card); width:100%; max-width:520px; margin:0 auto; border-radius:16px 16px 0 0; padding:20px; max-height:85vh; overflow-y:auto; }
+.modal-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+.modal-header h2 { font-size:18px; }
+.form-group { margin-bottom:14px; }
+.form-group label { display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:var(--sub); }
+.form-group input { width:100%; padding:10px 14px; border:1px solid var(--border); border-radius:8px; font-size:15px; background:var(--bg); color:var(--text); outline:none; }
+.form-group input:focus { border-color:var(--accent); }
+.btn { padding:10px 20px; border:none; border-radius:8px; font-size:15px; font-weight:600; cursor:pointer; }
+.btn-primary { background:var(--accent); color:#fff; width:100%; }
+.btn-text { background:none; color:var(--accent); }
+
+.toast { position:fixed; top:20px; left:50%; transform:translateX(-50%); background:#333; color:#fff; padding:10px 24px; border-radius:20px; font-size:14px; z-index:200; opacity:0; transition:opacity .3s; pointer-events:none; }
+.toast.show { opacity:1; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>网站记录工具</h1>
+  <span class="count" id="count">0 个链接</span>
+</div>
+
+<div class="container">
+  <div class="search-bar">
+    <input id="search" placeholder="搜索链接..." oninput="render()">
+    <button onclick="openModal()">+ 添加</button>
+  </div>
+  <div id="list"></div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2 id="modalTitle">添加链接</h2>
+      <button class="btn btn-text" onclick="closeModal()">取消</button>
+    </div>
+    <div class="form-group">
+      <label>名称</label>
+      <input id="editName" placeholder="例如：GitHub">
+    </div>
+    <div class="form-group">
+      <label>网址</label>
+      <input id="editUrl" placeholder="例如：https://github.com">
+    </div>
+    <button class="btn btn-primary" onclick="saveLink()">保存</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const STORAGE_KEY = "web_links";
+let links = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || [
+  { name:"GitHub", url:"https://github.com" },
+  { name:"Google", url:"https://www.google.com" },
+];
+let editIdx = -1;
+
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(links)); }
+
+function render() {
+  const q = document.getElementById("search").value.trim().toLowerCase();
+  const filtered = q ? links.filter(l => l.name.toLowerCase().includes(q) || l.url.toLowerCase().includes(q)) : links;
+  const list = document.getElementById("list");
+  document.getElementById("count").textContent = links.length + " 个链接";
+  if (!filtered.length) {
+    list.innerHTML = '<div class="empty"><div class="empty-icon">📂</div><p>还没有链接，点右上角添加</p></div>';
+    return;
+  }
+  list.innerHTML = filtered.map((l, i) => {
+    const idx = links.indexOf(l);
+    const initial = l.name.charAt(0).toUpperCase();
+    return `
+      <div class="link-card" onclick="openLink(${idx})">
+        <div class="link-icon">${initial}</div>
+        <div class="link-info">
+          <div class="link-name">${esc(l.name)}</div>
+          <div class="link-url">${esc(l.url)}</div>
+        </div>
+        <div class="link-actions" onclick="event.stopPropagation()">
+          <button onclick="copyLink(${idx})" title="复制">📋</button>
+          <button onclick="editLink(${idx})" title="编辑">✎</button>
+          <button onclick="deleteLink(${idx})" title="删除" style="color:var(--danger)">✕</button>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+function esc(s) { return s.replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+function openLink(idx) { window.open(links[idx].url, "_blank"); }
+
+function copyLink(idx) {
+  navigator.clipboard.writeText(links[idx].url).then(() => toast("已复制"));
+}
+
+function editLink(idx) {
+  editIdx = idx;
+  document.getElementById("modalTitle").textContent = "编辑链接";
+  document.getElementById("editName").value = links[idx].name;
+  document.getElementById("editUrl").value = links[idx].url;
+  document.getElementById("modal").classList.add("show");
+}
+
+function deleteLink(idx) {
+  if (!confirm("确定删除「" + links[idx].name + "」？")) return;
+  links.splice(idx, 1); save(); render();
+}
+
+function openModal() {
+  editIdx = -1;
+  document.getElementById("modalTitle").textContent = "添加链接";
+  document.getElementById("editName").value = "";
+  document.getElementById("editUrl").value = "";
+  document.getElementById("modal").classList.add("show");
+  setTimeout(() => document.getElementById("editName").focus(), 200);
+}
+
+function closeModal() { document.getElementById("modal").classList.remove("show"); }
+
+function saveLink() {
+  const name = document.getElementById("editName").value.trim();
+  let url = document.getElementById("editUrl").value.trim();
+  if (!name || !url) { toast("名称和网址不能为空"); return; }
+  if (!url.includes("://")) url = "https://" + url;
+  if (editIdx >= 0) links[editIdx] = { name, url };
+  else links.push({ name, url });
+  save(); render(); closeModal();
+}
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 1500);
+}
+
+document.getElementById("editName").addEventListener("keydown", e => {
+  if (e.key === "Enter") document.getElementById("editUrl").focus();
+});
+document.getElementById("editUrl").addEventListener("keydown", e => {
+  if (e.key === "Enter") saveLink();
+});
+document.getElementById("modal").addEventListener("click", function(e) {
+  if (e.target === this) closeModal();
+});
+
+render();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
